@@ -1,0 +1,564 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>CarInfo Hub | India's Premium Automotive Intelligence</title>
+    <link rel="preconnect" href="https://fonts.googleapis.com">
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+    <link href="https://fonts.googleapis.com/css2?family=Plus+Jakarta+Sans:wght@200;400;500;700;800&family=Outfit:wght@300;600;800&display=swap" rel="stylesheet">
+    <script src="https://cdn.tailwindcss.com"></script>
+    <script>
+        tailwind.config = {
+            theme: { extend: { colors: { primary: '#007AFF', accent: '#FF2D55', surface: '#050505', card: '#111116' }, fontFamily: { sans: ['Plus Jakarta Sans', 'sans-serif'], outfit: ['Outfit', 'sans-serif'] } } }
+        }
+    </script>
+    <script crossorigin src="https://unpkg.com/react@18/umd/react.development.js"></script>
+    <script crossorigin src="https://unpkg.com/react-dom@18/umd/react-dom.development.js"></script>
+    <script src="https://unpkg.com/@babel/standalone/babel.min.js"></script>
+    <script src="https://unpkg.com/lucide@latest"></script>
+    <style>
+        body { background-color: #050505; color: #E5E7EB; overflow-x: hidden; }
+        .glass-nav { background: rgba(5, 5, 5, 0.8); backdrop-filter: saturate(180%) blur(20px); border-bottom: 1px solid rgba(255,255,255,0.05); }
+        .glass-card { background: #111116; border: 1px solid rgba(255,255,255,0.05); transition: all 0.4s ease; }
+        .glass-card:hover { transform: translateY(-8px); border-color: rgba(0, 122, 255, 0.4); box-shadow: 0 20px 40px -20px rgba(0, 122, 255, 0.2); }
+        .text-gradient { background: linear-gradient(135deg, #fff 0%, #007AFF 100%); -webkit-background-clip: text; -webkit-text-fill-color: transparent; }
+        .badge-points { background: linear-gradient(90deg, #FFD700, #FFA500); color: #000; padding: 2px 10px; border-radius: 12px; font-weight: 800; font-size: 10px; }
+        .skeleton { background: linear-gradient(90deg, #111 25%, #1a1a20 50%, #111 75%); background-size: 200% 100%; animation: loading 1.5s infinite; }
+        @keyframes loading { 0% { background-position: 200% 0; } 100% { background-position: -200% 0; } }
+    </style>
+</head>
+<body>
+    <div id="root"></div>
+    <script type="text/babel">
+        const { useState, useEffect } = React;
+        const API_URL = "http://127.0.0.1:8005";
+
+        const formatPrice = (price) => {
+            if (price >= 10000000) return (price / 10000000).toFixed(2) + " Cr";
+            if (price >= 100000) return (price / 100000).toFixed(2) + " Lakh";
+            return price.toLocaleString('en-IN');
+        };
+
+        const Toast = ({ message, type, visible, onHide }) => {
+            useEffect(() => { if (visible) { const t = setTimeout(onHide, 3000); return () => clearTimeout(t); } }, [visible]);
+            if (!visible) return null;
+            return (
+                <div className={`fixed bottom-8 right-8 z-[2000] px-6 py-4 rounded-2xl shadow-2xl flex items-center gap-3 border ${type === 'error' ? 'bg-red-500/10 border-red-500/20 text-red-400' : 'bg-green-500/10 border-green-500/20 text-green-400'}`}>
+                    <i data-lucide={type === 'error' ? 'alert-circle' : 'check-circle'} className="w-5 h-5"></i>
+                    <span className="font-bold text-sm">{message}</span>
+                </div>
+            );
+        };
+
+        const App = () => {
+            const [cars, setCars] = useState([]);
+            const [user, setUser] = useState(null);
+            const [favorites, setFavorites] = useState([]);
+            const [compareIds, setCompareIds] = useState([]);
+            const [view, setView] = useState('all'); // all, favorites, quiz
+            const [loading, setLoading] = useState(true);
+            const [modals, setModals] = useState({ auth: false, upload: false, compare: false, detail: null, profile: false });
+            const [toast, setToast] = useState({ message: '', type: 'success', visible: false });
+            const [compareData, setCompareData] = useState([]);
+            const [quizQuestions, setQuizQuestions] = useState([]);
+            const [currentQuizIndex, setCurrentQuizIndex] = useState(0);
+            const [quizReveal, setQuizReveal] = useState(false);
+            const [authLoading, setAuthLoading] = useState(false);
+            const [showPass, setShowPass] = useState(false);
+
+            const showToast = (message, type = 'success') => { setToast({ message, type, visible: true }); setTimeout(() => lucide.createIcons(), 50); };
+
+            useEffect(() => {
+                const loadCompare = async () => {
+                    if (compareIds.length > 0) {
+                        const res = await fetch(`${API_URL}/compare?ids=${compareIds.join(',')}`);
+                        if (res.ok) setCompareData(await res.json());
+                    } else {
+                        setCompareData([]);
+                    }
+                };
+                loadCompare();
+            }, [compareIds]);
+
+            const fetchCars = async (q = '') => {
+                setLoading(true);
+                try {
+                    const res = await fetch(`${API_URL}/cars${q ? '?q='+q : ''}`);
+                    setCars(await res.json());
+                } catch (e) { showToast("Backend offline", "error"); }
+                finally { setLoading(false); }
+            };
+
+            const fetchUser = async () => {
+                const token = localStorage.getItem('token');
+                if (!token) return;
+                const res = await fetch(`${API_URL}/user/profile`, { headers: { 'Authorization': `Bearer ${token}` } });
+                if (res.ok) setUser(await res.json());
+                else logout();
+            };
+
+            const fetchFavorites = async () => {
+                const token = localStorage.getItem('token');
+                if (!token) return;
+                const res = await fetch(`${API_URL}/favorites`, { headers: { 'Authorization': `Bearer ${token}` } });
+                if (res.ok) setFavorites((await res.json()).map(c => c.id));
+            };
+
+            const fetchQuiz = async () => {
+                const res = await fetch(`${API_URL}/quiz/questions`);
+                if (res.ok) setQuizQuestions(await res.json());
+            };
+
+            const toggleFavorite = async (id) => {
+                if (!user) { setModals({ ...modals, auth: true }); return; }
+                await fetch(`${API_URL}/favorites/${id}`, { method: 'POST', headers: { 'Authorization': `Bearer ${localStorage.getItem('token')}` } });
+                fetchFavorites();
+            };
+
+            const logout = () => { localStorage.removeItem('token'); setUser(null); setFavorites([]); setView('all'); showToast("Logged out"); };
+
+            const redeemMembership = async () => {
+                const res = await fetch(`${API_URL}/user/redeem`, { method: 'POST', headers: { 'Authorization': `Bearer ${localStorage.getItem('token')}` } });
+                const data = await res.json();
+                if (res.ok) { showToast(data.message); fetchUser(); }
+                else showToast(data.detail, "error");
+            };
+
+            const submitQuiz = async (answer) => {
+                if (!user) { setModals({ ...modals, auth: true }); return; }
+                const question = quizQuestions[currentQuizIndex];
+                const res = await fetch(`${API_URL}/quiz/submit`, {
+                    method: 'POST',
+                    headers: { 'Content-Type': 'application/json', 'Authorization': `Bearer ${localStorage.getItem('token')}` },
+                    body: JSON.stringify({ question_id: question.id, answer })
+                });
+                const data = await res.json();
+                
+                setQuizReveal(true);
+                
+                if (data.correct) {
+                    showToast("Correct! +5 XP");
+                    fetchUser();
+                } else {
+                    showToast(`Wrong! It was ${question.answer}`, "error");
+                }
+
+                setTimeout(() => {
+                    setQuizReveal(false);
+                    if (currentQuizIndex < quizQuestions.length - 1) {
+                        setCurrentQuizIndex(c => c + 1);
+                    } else {
+                        showToast("Quiz Completed!");
+                        setView('all');
+                        setCurrentQuizIndex(0);
+                    }
+                }, 2000);
+            };
+
+            useEffect(() => { fetchCars(); fetchUser(); fetchFavorites(); fetchQuiz(); }, []);
+            useEffect(() => { if (typeof lucide !== 'undefined') lucide.createIcons(); }, [cars, user, favorites, modals, view, quizQuestions, currentQuizIndex, showPass]);
+
+            const AuthModal = () => {
+                const [isLogin, setIsLogin] = useState(true);
+                const avatars = [
+                    "https://api.dicebear.com/7.x/avataaars/svg?seed=Felix",
+                    "https://api.dicebear.com/7.x/avataaars/svg?seed=Aria",
+                    "https://api.dicebear.com/7.x/avataaars/svg?seed=Jack",
+                    "https://api.dicebear.com/7.x/avataaars/svg?seed=Luna",
+                    "https://api.dicebear.com/7.x/avataaars/svg?seed=Milo",
+                    "https://api.dicebear.com/7.x/avataaars/svg?seed=Zoe",
+                    "https://api.dicebear.com/7.x/avataaars/svg?seed=Leo",
+                    "https://api.dicebear.com/7.x/avataaars/svg?seed=Maya"
+                ];
+                const [data, setData] = useState({ name: '', email: '', password: '', avatar_url: avatars[0] });
+                if (!modals.auth) return null;
+                return (
+                    <div className="fixed inset-0 z-[1000] flex items-center justify-center p-6">
+                        <div className="absolute inset-0 bg-black/90 backdrop-blur-xl" onClick={() => setModals({ ...modals, auth: false })}></div>
+                        <div className="relative glass-card w-full max-w-md rounded-[40px] p-12">
+                            <h2 className="text-4xl font-outfit font-extrabold mb-2 tracking-tighter">{isLogin ? 'WELCOME' : 'SIGN UP'}</h2>
+                            <p className="text-gray-500 mb-10 text-sm">{isLogin ? 'Enter your credentials to continue' : 'Join the most elite car network'}</p>
+                            <form className="space-y-4" onSubmit={async (e) => {
+                                e.preventDefault();
+                                setAuthLoading(true);
+                                try {
+                                    if (isLogin) {
+                                        const body = new URLSearchParams();
+                                        body.append('username', data.email);
+                                        body.append('password', data.password);
+                                        const res = await fetch(`${API_URL}/token`, { 
+                                            method: 'POST', 
+                                            headers: { 'Content-Type': 'application/x-www-form-urlencoded' },
+                                            body: body 
+                                        });
+                                        const resData = await res.json();
+                                        if (res.ok) {
+                                            localStorage.setItem('token', resData.access_token);
+                                            try {
+                                                await fetchUser();
+                                                await fetchFavorites();
+                                            } catch (fetchErr) { console.warn("Background fetch failed", fetchErr); }
+                                            setModals({ ...modals, auth: false });
+                                            showToast("Welcome back!");
+                                        } else {
+                                            showToast(resData.detail || "Invalid credentials", "error");
+                                        }
+                                    } else {
+                                        const res = await fetch(`${API_URL}/register`, {
+                                            method: 'POST',
+                                            headers: { 'Content-Type': 'application/json' },
+                                            body: JSON.stringify(data)
+                                        });
+                                        const resData = await res.json();
+                                        if (res.ok) {
+                                            showToast("Account created! Please login.");
+                                            setIsLogin(true);
+                                        } else {
+                                            showToast(resData.detail || "Registration failed", "error");
+                                        }
+                                    }
+                                } catch (e) {
+                                    console.error("Auth error:", e);
+                                    showToast("Auth failed: Check connection", "error");
+                                } finally {
+                                    setAuthLoading(false);
+                                }
+                            }}>
+                                {!isLogin && (
+                                    <input
+                                        type="text"
+                                        placeholder="Name"
+                                        value={data.name}
+                                        className="w-full bg-white/5 border border-white/10 rounded-2xl p-4 outline-none focus:border-primary"
+                                        onChange={e => setData({ ...data, name: e.target.value })}
+                                        required
+                                    />
+                                )}
+                                {!isLogin && (
+                                    <div className="py-4">
+                                        <p className="text-[10px] font-black uppercase tracking-widest text-gray-500 mb-4 text-center">Select Your Avatar</p>
+                                        <div className="flex flex-wrap justify-center gap-3">
+                                            {avatars.map(url => (
+                                                <div 
+                                                    key={url} 
+                                                    onClick={() => setData({ ...data, avatar_url: url })}
+                                                    className={`w-12 h-12 rounded-full overflow-hidden cursor-pointer border-2 transition-all ${data.avatar_url === url ? 'border-primary scale-110 shadow-lg shadow-primary/20' : 'border-transparent opacity-50 hover:opacity-100'}`}
+                                                >
+                                                    <img src={url} className="w-full h-full object-cover" />
+                                                </div>
+                                            ))}
+                                        </div>
+                                    </div>
+                                )}
+                                <input
+                                    type="email"
+                                    placeholder="Email"
+                                    value={data.email}
+                                    autoComplete="email"
+                                    className="w-full bg-white/5 border border-white/10 rounded-2xl p-4 outline-none focus:border-primary"
+                                    onChange={e => setData({ ...data, email: e.target.value })}
+                                    required
+                                />
+                                <div className="relative">
+                                    <input
+                                        type={showPass ? "text" : "password"}
+                                        placeholder="Password"
+                                        value={data.password}
+                                        className="w-full bg-white/5 border border-white/10 rounded-2xl p-4 outline-none focus:border-primary pr-12"
+                                        onChange={e => setData({ ...data, password: e.target.value })}
+                                        required
+                                    />
+                                    <button 
+                                        type="button"
+                                        onClick={() => setShowPass(!showPass)}
+                                        className="absolute right-4 top-1/2 -translate-y-1/2 text-gray-500 hover:text-white transition-colors"
+                                    >
+                                        <i data-lucide={showPass ? "eye-off" : "eye"} className="w-5 h-5"></i>
+                                    </button>
+                                </div>
+                                <button disabled={authLoading} className={`w-full bg-primary py-4 rounded-2xl font-bold uppercase tracking-widest text-xs mt-4 ${authLoading ? 'opacity-50 cursor-not-allowed' : ''}`}>
+                                    {authLoading ? 'Authenticating...' : 'Continue'}
+                                </button>
+                            </form>
+                            <button onClick={() => { setIsLogin(!isLogin); setData({ name: '', email: '', password: '', avatar_url: avatars[0] }); setShowPass(false); }} className="w-full mt-8 text-xs text-gray-500 hover:text-white uppercase font-bold tracking-widest">{isLogin ? "Create an account" : "Back to Login"}</button>
+                        </div>
+                    </div>
+                );
+            };
+
+            const QuizView = () => {
+                if (quizQuestions.length === 0) return null;
+                const question = quizQuestions[currentQuizIndex];
+                return (
+                    <div className="max-w-4xl mx-auto py-20 px-8">
+                        <div className="glass-card rounded-[50px] p-12 text-center">
+                            <div className="flex justify-between items-center mb-12">
+                                <span className="text-[10px] font-black uppercase tracking-[0.3em] text-primary">Question {currentQuizIndex + 1}/{quizQuestions.length}</span>
+                                <button onClick={() => setView('all')} className="text-gray-500 hover:text-white text-[10px] font-bold uppercase">Exit Quiz</button>
+                            </div>
+                            <h2 className="text-4xl font-outfit font-extrabold mb-12 tracking-tighter">{question.question}</h2>
+                            
+                            {question.type === 'shadow' && (
+                                <div className="relative w-full max-w-md mx-auto aspect-video rounded-3xl overflow-hidden mb-12 bg-white/5 border border-white/10 p-4 group">
+                                    <img 
+                                        src={question.image_url} 
+                                        className="w-full h-full object-contain transition-all duration-1000"
+                                        style={{ 
+                                            pointerEvents: 'none',
+                                            filter: quizReveal ? 'none' : 'brightness(0.7) grayscale(1) blur(1px)',
+                                            opacity: quizReveal ? 1 : 0.9,
+                                            minHeight: '200px'
+                                        }}
+                                    />
+                                    <div className={`absolute inset-0 flex items-center justify-center transition-opacity duration-500 ${quizReveal ? 'opacity-0' : 'opacity-100'}`}>
+                                    </div>
+                                </div>
+                            )}
+
+                            <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+                                {question.options.map(opt => (
+                                    <button 
+                                        key={opt} 
+                                        onClick={() => submitQuiz(opt)}
+                                        className="bg-white/5 border border-white/10 py-6 rounded-2xl font-bold hover:bg-primary hover:border-primary transition-all text-lg"
+                                    >
+                                        {opt}
+                                    </button>
+                                ))}
+                            </div>
+                        </div>
+                    </div>
+                );
+            };
+
+            const ProfileModal = () => {
+                if (!modals.profile || !user) return null;
+                return (
+                    <div className="fixed inset-0 z-[1000] flex items-center justify-center p-6">
+                        <div className="absolute inset-0 bg-black/90 backdrop-blur-xl" onClick={() => setModals({ ...modals, profile: false })}></div>
+                        <div className="relative glass-card w-full max-w-lg rounded-[40px] p-12">
+                            <div className="flex justify-between items-start mb-8">
+                                <div className="flex items-center gap-4">
+                                    <div className="w-16 h-16 rounded-full overflow-hidden border-2 border-primary">
+                                        <img src={user.avatar_url} className="w-full h-full object-cover" />
+                                    </div>
+                                    <div>
+                                        <h2 className="text-3xl font-outfit font-extrabold tracking-tighter">{user.name}</h2>
+                                        <p className="text-gray-500 text-sm">{user.email}</p>
+                                    </div>
+                                </div>
+                                <div className="text-right">
+                                    <div className="badge-points text-sm mb-1">{user.points} XP</div>
+                                    <div className="text-[10px] font-black text-primary uppercase tracking-widest">{user.is_member ? 'GOLD MEMBER' : 'ROOKIE'}</div>
+                                </div>
+                            </div>
+
+                            <div className="bg-white/5 rounded-3xl p-6 border border-white/10 mb-8">
+                                <h3 className="text-xs font-black uppercase tracking-widest text-gray-400 mb-4">Membership Status</h3>
+                                {user.is_member ? (
+                                    <div>
+                                        <p className="text-green-400 font-bold">Active</p>
+                                        <p className="text-xs text-gray-500 mt-1">Expires: {new Date(user.membership_expires_at).toLocaleString()}</p>
+                                    </div>
+                                ) : (
+                                    <div className="flex flex-col gap-4">
+                                        <p className="text-gray-500 text-sm italic">Unlock exclusive content and faster support.</p>
+                                        <button 
+                                            onClick={redeemMembership}
+                                            disabled={user.points < 20}
+                                            className={`w-full py-4 rounded-2xl font-black uppercase text-xs tracking-widest transition-all ${user.points >= 20 ? 'bg-primary text-white' : 'bg-white/5 text-gray-600 cursor-not-allowed'}`}
+                                        >
+                                            Claim 1-Day Trial (20 XP)
+                                        </button>
+                                    </div>
+                                )}
+                            </div>
+
+                            <button onClick={logout} className="w-full py-4 rounded-2xl border border-red-500/20 text-red-500 font-bold uppercase text-xs tracking-widest hover:bg-red-500/10 transition-all">Sign Out</button>
+                        </div>
+                    </div>
+                );
+            };
+
+            const displayedCars = view === 'favorites' ? cars.filter(c => favorites.includes(c.id)) : cars;
+
+            return (
+                <div className="min-h-screen">
+                    <nav className="fixed top-0 w-full z-[100] glass-nav px-8 py-4 flex justify-between items-center">
+                        <div className="flex items-center gap-10">
+                            <div className="flex items-center gap-2 cursor-pointer" onClick={() => setView('all')}>
+                                <div className="w-9 h-9 bg-primary rounded-lg flex items-center justify-center"><i data-lucide="zap" className="text-white w-5 h-5"></i></div>
+                                <span className="text-xl font-outfit font-extrabold tracking-tighter">CarInfo<span className="text-primary">Hub</span></span>
+                            </div>
+                            <div className="hidden md:flex gap-8 text-xs font-bold uppercase tracking-widest text-gray-500">
+                                <button onClick={() => setView('all')} className={view === 'all' ? 'text-white' : ''}>Explore</button>
+                                {user && <button onClick={() => setView('favorites')} className={view === 'favorites' ? 'text-white' : ''}>Garage</button>}
+                                <button onClick={() => setView('quiz')} className={view === 'quiz' ? 'text-white' : ''}>Quiz & Earn</button>
+                            </div>
+                        </div>
+                        <div className="flex items-center gap-6">
+                            {user && (
+                                <div className="flex items-center gap-2 cursor-pointer group" onClick={() => setModals({ ...modals, profile: true })}>
+                                    <span className="badge-points group-hover:scale-105 transition-transform">{user.points} XP</span>
+                                    <span className="text-[10px] font-bold text-gray-500 group-hover:text-white">{user.is_member ? 'GOLD' : 'ROOKIE'}</span>
+                                </div>
+                            )}
+                            {user ? (
+                                <div className="flex items-center gap-4">
+                                    <button onClick={() => setModals({ ...modals, upload: true })} className="bg-white text-black px-6 py-2 rounded-full text-[10px] font-black uppercase tracking-widest">Contribute</button>
+                                    <button onClick={() => setModals({ ...modals, profile: true })} className="w-9 h-9 rounded-full overflow-hidden border border-white/10 hover:border-primary transition-all">
+                                        <img src={user.avatar_url} className="w-full h-full object-cover" />
+                                    </button>
+                                </div>
+                            ) : <button onClick={() => setModals({ ...modals, auth: true })} className="bg-primary px-8 py-2 rounded-full text-[10px] font-black uppercase tracking-widest">Sign In</button>}
+                        </div>
+                    </nav>
+
+                    <main className="pt-24">
+                        {view === 'quiz' ? <QuizView /> : (
+                            <>
+                                <header className="py-20 px-8 text-center relative overflow-hidden">
+                                    <div className="absolute top-1/2 left-1/2 -translate-x-1/2 -translate-y-1/2 w-[800px] h-[400px] bg-primary/5 blur-[120px] -z-10 rounded-full"></div>
+                                    <h1 className="text-6xl md:text-8xl font-outfit font-extrabold mb-6 tracking-tighter">AUTO <span className="text-gradient">INTELLIGENCE</span></h1>
+                                    <p className="text-gray-500 text-lg mb-12 max-w-xl mx-auto">Explore India's most comprehensive automotive specification database.</p>
+                                    <div className="max-w-2xl mx-auto bg-card p-2 rounded-3xl border border-white/5 flex">
+                                        <input type="text" placeholder="Search by model or brand..." className="w-full bg-transparent px-6 py-3 outline-none font-bold" onChange={e => fetchCars(e.target.value)} />
+                                        <button className="bg-primary px-10 py-3 rounded-2xl font-black uppercase text-[10px] tracking-widest">Search</button>
+                                    </div>
+                                </header>
+
+                                <section className="px-8 pb-20 max-w-7xl mx-auto">
+                                    <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-8">
+                                        {loading ? [1,2,3].map(i => <div key={i} className="skeleton h-[400px] rounded-[40px]"></div>) : 
+                                        displayedCars.map(car => (
+                                            <div key={car.id} className="glass-card rounded-[40px] p-5 flex flex-col gap-6">
+                                                <div className="relative aspect-video rounded-[30px] overflow-hidden group cursor-pointer" onClick={() => setModals({ ...modals, detail: car })}>
+                                                    <img 
+                                                        src={car.image_url} 
+                                                        className="w-full h-full object-cover group-hover:scale-110 transition-transform duration-700" 
+                                                        onError={(e) => { e.target.src = "https://images.unsplash.com/photo-1533473359331-0135ef1b58bf?auto=format&fit=crop&q=80&w=1000"; }}
+                                                    />
+                                                    {user && <button onClick={(e) => { e.stopPropagation(); toggleFavorite(car.id); }} className="absolute top-4 left-4 w-10 h-10 rounded-full bg-black/40 backdrop-blur-md flex items-center justify-center border border-white/10 hover:bg-accent transition-all"><i data-lucide="heart" className={`w-4 h-4 ${favorites.includes(car.id) ? 'fill-white text-white' : ''}`}></i></button>}
+                                                </div>
+                                                <div className="px-2">
+                                                    <div className="flex justify-between items-start mb-1">
+                                                        <div><p className="text-[10px] text-primary font-black uppercase tracking-widest">{car.brand}</p><h3 className="text-2xl font-outfit font-extrabold">{car.name}</h3></div>
+                                                        <p className="text-xl font-black">₹{formatPrice(car.price)}</p>
+                                                    </div>
+                                                    <div className="grid grid-cols-3 gap-2 mt-6 border-t border-white/5 pt-6 text-center">
+                                                        <div><p className="text-[8px] text-gray-500 font-bold uppercase">Power</p><p className="font-bold text-xs">{car.engine_hp} HP</p></div>
+                                                        <div><p className="text-[8px] text-gray-500 font-bold uppercase">Torque</p><p className="font-bold text-xs truncate">{car.torque}</p></div>
+                                                        <div><p className="text-[8px] text-gray-500 font-bold uppercase">KMPL</p><p className="font-bold text-xs">{car.mileage}</p></div>
+                                                    </div>
+                                                </div>
+                                                <div className="flex gap-2 mt-auto">
+                                                    <button onClick={() => setModals({ ...modals, detail: car })} className="flex-1 bg-white/5 py-3 rounded-2xl text-[10px] font-black uppercase tracking-widest border border-white/10 hover:bg-white/10 transition-all">Details</button>
+                                                    <button onClick={() => setCompareIds(prev => prev.includes(car.id) ? prev.filter(i => i !== car.id) : prev.length < 2 ? [...prev, car.id] : [prev[1], car.id])} className={`px-4 py-3 rounded-2xl border transition-all ${compareIds.includes(car.id) ? 'bg-primary border-primary' : 'bg-white/5 border-white/10'}`}><i data-lucide="layers" className="w-4 h-4"></i></button>
+                                                </div>
+                                            </div>
+                                        ))}
+                                    </div>
+                                </section>
+                            </>
+                        )}
+                    </main>
+
+                    <AuthModal />
+                    <ProfileModal />
+                    <Toast {...toast} onHide={() => setToast({ ...toast, visible: false })} />
+                    
+                    {/* Detail Modal */}
+                    {modals.detail && (
+                        <div className="fixed inset-0 z-[1000] flex items-center justify-center p-6">
+                            <div className="absolute inset-0 bg-black/95 backdrop-blur-xl" onClick={() => setModals({ ...modals, detail: null })}></div>
+                            <div className="relative glass-card w-full max-w-5xl rounded-[50px] flex flex-col md:flex-row overflow-hidden max-h-[90vh]">
+                                <div className="md:w-1/2"><img src={modals.detail.image_url} className="w-full h-full object-cover" /></div>
+                                <div className="md:w-1/2 p-12 bg-[#09090c] overflow-y-auto">
+                                    <button onClick={() => setModals({ ...modals, detail: null })} className="mb-8 flex items-center gap-2 text-gray-500 hover:text-white transition-all group"><i data-lucide="arrow-left" className="w-4 h-4 group-hover:-translate-x-1 transition-transform"></i><span className="text-[10px] font-bold uppercase tracking-widest">Back</span></button>
+                                    <p className="text-primary font-black uppercase tracking-[0.4em] text-[10px] mb-2">{modals.detail.brand}</p>
+                                    <h2 className="text-5xl font-outfit font-extrabold mb-6 tracking-tighter">{modals.detail.name}</h2>
+                                    <p className="text-gray-400 text-lg leading-relaxed mb-10">{modals.detail.description}</p>
+                                    <div className="grid grid-cols-2 gap-4 mb-10">
+                                        <div className="bg-white/5 p-4 rounded-3xl"><p className="text-[10px] text-gray-500 font-bold uppercase mb-1">Power</p><p className="font-bold">{modals.detail.engine_hp} HP</p></div>
+                                        <div className="bg-white/5 p-4 rounded-3xl"><p className="text-[10px] text-gray-500 font-bold uppercase mb-1">Torque</p><p className="font-bold">{modals.detail.torque}</p></div>
+                                    </div>
+                                    <div className="pt-8 border-t border-white/5 flex justify-between items-center"><p className="text-4xl font-black">₹{formatPrice(modals.detail.price)}</p><button className="bg-primary px-10 py-4 rounded-2xl font-black text-xs uppercase tracking-widest shadow-xl shadow-primary/20">Inquire</button></div>
+                                </div>
+                            </div>
+                        </div>
+                    )}
+
+                    {/* Comparison Modal */}
+                    {compareIds.length === 2 && (
+                        <div className="fixed bottom-10 left-1/2 -translate-x-1/2 z-[500] bg-primary text-white px-10 py-5 rounded-full font-black uppercase tracking-[0.2em] text-xs shadow-2xl cursor-pointer hover:scale-105 transition-transform" onClick={() => setModals({ ...modals, compare: true })}>Compare Selection (2)</div>
+                    )}
+                    {modals.compare && (
+                        <div className="fixed inset-0 z-[1000] flex items-center justify-center p-6">
+                            <div className="absolute inset-0 bg-black/95 backdrop-blur-xl" onClick={() => setModals({ ...modals, compare: false })}></div>
+                            <div className="relative glass-card w-full max-w-6xl rounded-[50px] p-16 overflow-y-auto max-h-[90vh]">
+                                <div className="flex justify-between items-center mb-16"><h2 className="text-5xl font-outfit font-extrabold tracking-tighter uppercase">Comparison <span className="text-primary">Index</span></h2><button onClick={() => setModals({ ...modals, compare: false })} className="w-12 h-12 rounded-full bg-white/5 flex items-center justify-center hover:bg-accent transition-all"><i data-lucide="x" className="w-5 h-5"></i></button></div>
+                                <div className="grid grid-cols-1 md:grid-cols-3 gap-12 border-t border-white/5 pt-12">
+                                    <div className="hidden md:block space-y-12 pt-32 text-gray-600 font-black uppercase text-[10px] tracking-widest"><div>Price</div><div>Power</div><div>Torque</div><div>Efficiency</div></div>
+                                    {compareData.map(car => (
+                                        <div key={car.id} className="text-center space-y-12">
+                                            <img src={car.image_url} className="w-full aspect-video object-cover rounded-[30px]" onError={(e) => { e.target.src = "https://images.unsplash.com/photo-1533473359331-0135ef1b58bf?auto=format&fit=crop&q=80&w=1000"; }} /><h3 className="text-2xl font-bold">{car.name}</h3>
+                                            <div className="text-3xl font-black text-primary">₹{formatPrice(car.price)}</div><div className="text-2xl font-bold">{car.engine_hp} HP</div><div className="text-2xl font-bold">{car.torque}</div><div className="text-2xl font-bold">{car.mileage} kmpl</div>
+                                        </div>
+                                    ))}
+                                </div>
+                            </div>
+                        </div>
+                    )}
+
+                    {/* Upload Modal */}
+                    {modals.upload && (
+                        <div className="fixed inset-0 z-[1000] flex items-center justify-center p-6">
+                            <div className="absolute inset-0 bg-black/95 backdrop-blur-xl" onClick={() => setModals({ ...modals, upload: false })}></div>
+                            <div className="relative glass-card w-full max-w-xl rounded-[50px] p-12 overflow-y-auto max-h-[90vh]">
+                                <h2 className="text-4xl font-outfit font-extrabold mb-4 tracking-tighter uppercase">Contribute <span className="text-primary">Data</span></h2>
+                                <form className="space-y-4" onSubmit={async (e) => {
+                                    e.preventDefault();
+                                    const formData = new FormData(e.target);
+                                    const payload = Object.fromEntries(formData.entries());
+                                    const res = await fetch(`${API_URL}/cars`, { method: 'POST', headers: { 'Content-Type': 'application/json', 'Authorization': `Bearer ${localStorage.getItem('token')}` }, body: JSON.stringify({ ...payload, price: parseFloat(payload.price), year: parseInt(payload.year), engine_hp: 150, torque: '200 Nm', mileage: 15 }) });
+                                    if (res.ok) { showToast("20 XP Earned!"); fetchCars(); fetchUser(); setModals({ ...modals, upload: false }); }
+                                    else { const err = await res.json(); showToast(err.detail || "Upload failed", "error"); }
+                                }}>
+                                    <div className="grid grid-cols-2 gap-4">
+                                        <input name="name" type="text" placeholder="Model" className="w-full bg-white/5 border border-white/10 rounded-2xl p-4 outline-none focus:border-primary" required />
+                                        <input name="brand" type="text" placeholder="Brand" className="w-full bg-white/5 border border-white/10 rounded-2xl p-4 outline-none focus:border-primary" required />
+                                    </div>
+                                    <div className="grid grid-cols-2 gap-4">
+                                        <input name="price" type="number" placeholder="Price (₹)" className="w-full bg-white/5 border border-white/10 rounded-2xl p-4 outline-none focus:border-primary" required />
+                                        <input name="year" type="number" placeholder="Year" className="w-full bg-white/5 border border-white/10 rounded-2xl p-4 outline-none focus:border-primary" defaultValue="2024" required />
+                                    </div>
+                                    <div className="space-y-2">
+                                        <input 
+                                            name="image_url" 
+                                            type="text" 
+                                            placeholder="Image URL" 
+                                            className="w-full bg-white/5 border border-white/10 rounded-2xl p-4 outline-none focus:border-primary" 
+                                            required 
+                                            onChange={(e) => {
+                                                const preview = document.getElementById('upload-preview');
+                                                if (preview) preview.src = e.target.value;
+                                            }}
+                                        />
+                                        <div className="aspect-video w-full rounded-2xl overflow-hidden bg-white/5 border border-white/10 flex items-center justify-center">
+                                            <img id="upload-preview" src="" className="w-full h-full object-cover" onError={(e) => { e.target.style.display = 'none'; e.target.parentElement.innerHTML = '<span class="text-[10px] text-gray-600 font-bold uppercase">Image Preview</span>'; }} onLoad={(e) => { e.target.style.display = 'block'; }} />
+                                        </div>
+                                    </div>
+                                    <textarea name="description" placeholder="Description" className="w-full bg-white/5 border border-white/10 rounded-2xl p-4 h-32 outline-none focus:border-primary resize-none" required></textarea>
+                                    <button className="w-full bg-primary py-5 rounded-2xl font-black uppercase text-xs tracking-widest mt-4">Submit Intelligence</button>
+                                </form>
+                            </div>
+                        </div>
+                    )}
+                </div>
+            );
+        };
+        ReactDOM.createRoot(document.getElementById('root')).render(<App />);
+    </script>
+</body>
+</html>
