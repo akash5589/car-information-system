@@ -1,39 +1,26 @@
-# CarInfo Hub - Setup & Run Guide
+# Car Information System 🚗
 
-This project is a premium full-stack web application for car enthusiasts.
+A web-based platform for car enthusiasts to explore detailed information about cars including specifications, pricing, and performance.
 
-## Prerequisites
-- **Python 3.9+** (Already detected on your system)
+## 📌 Features
+- Upload a car image
+- Get detailed car specifications
+- View engine power, RPM, and performance data
+- Check current market price based on location
+- User-friendly interface
 
-## How to Run
+## 🛠️ Tech Stack
+- Frontend: HTML, CSS, JavaScript
+- Backend: (Add your backend tech here, e.g., Node.js / Python / Java)
+- Database: (Add DB here, e.g., MySQL / MongoDB)
 
-### 1. Start the Backend (API)
-The easiest way is to use the `start.ps1` script. 
-If running manually, open a terminal in the `backend` directory and run:
-```powershell
-# Create venv if it doesn't exist
-python -m venv venv
-.\venv\Scripts\activate
-python -m pip install fastapi uvicorn sqlalchemy pydantic python-multipart
-# Run the app
-python -m uvicorn main:app --reload
-```
+## 🚀 How It Works
+1. User uploads a car image
+2. System processes the image
+3. Displays:
+   - Car name
+   - Specifications
+   - Engine details
+   - Price in user's region
 
-### 2. Start the Frontend
-Open the `frontend/index.html` file directly in your browser. 
-*Note: For the best experience (and to allow the frontend to talk to the API), you should serve the frontend.*
-In a new terminal, in the `frontend` directory, run:
-```powershell
-python -m http.server 3000
-```
-Then visit `http://127.0.0.1:3000`.
-
-## Features
-- **Immersive Search**: Fast, real-time car searching.
-- **Glassmorphic UI**: Premium design with dark mode and smooth animations.
-- **Car Upload**: Functional form to list new vehicles in the database.
-- **Detailed Specs**: Engine, HP, Torque, and Price comparisons.
-
-## Tech Stack
-- **Backend**: FastAPI, SQLAlchemy, SQLite.
-- **Frontend**: React 18, Tailwind CSS, Lucide Icons.
+## 📂 Project Structure
